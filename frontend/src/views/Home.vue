@@ -13,7 +13,7 @@
         <span class="icon">✈️</span>
       </div>
       <h1 class="page-title">智能旅行助手</h1>
-      <p class="page-subtitle">基于AI的个性化旅行规划,让每一次出行都完美无忧</p>
+      <p class="page-subtitle">根据你的日期和偏好，探索适合自己的行程</p>
     </div>
 
     <a-card class="form-card" :bordered="false">
@@ -29,8 +29,8 @@
             <span class="section-title">目的地与日期</span>
           </div>
 
-          <a-row :gutter="24">
-            <a-col :span="8">
+          <a-row :gutter="[20, 12]">
+            <a-col :xs="24" :sm="12" :lg="8">
               <a-form-item name="city" :rules="[{ required: true, message: '请输入目的地城市' }]">
                 <template #label>
                   <span class="form-label">目的地城市</span>
@@ -47,7 +47,7 @@
                 </a-input>
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :xs="24" :sm="12" :lg="6">
               <a-form-item name="start_date" :rules="[{ required: true, message: '请选择开始日期' }]">
                 <template #label>
                   <span class="form-label">开始日期</span>
@@ -61,7 +61,7 @@
                 />
               </a-form-item>
             </a-col>
-            <a-col :span="6">
+            <a-col :xs="24" :sm="12" :lg="6">
               <a-form-item name="end_date" :rules="[{ required: true, message: '请选择结束日期' }]">
                 <template #label>
                   <span class="form-label">结束日期</span>
@@ -75,7 +75,7 @@
                 />
               </a-form-item>
             </a-col>
-            <a-col :span="4">
+            <a-col :xs="24" :sm="12" :lg="4">
               <a-form-item>
                 <template #label>
                   <span class="form-label">旅行天数</span>
@@ -96,8 +96,8 @@
             <span class="section-title">偏好设置</span>
           </div>
 
-          <a-row :gutter="24">
-            <a-col :span="8">
+          <a-row :gutter="[20, 12]">
+            <a-col :xs="24" :sm="12" :lg="8">
               <a-form-item name="transportation">
                 <template #label>
                   <span class="form-label">交通方式</span>
@@ -110,7 +110,7 @@
                 </a-select>
               </a-form-item>
             </a-col>
-            <a-col :span="8">
+            <a-col :xs="24" :sm="12" :lg="8">
               <a-form-item name="accommodation">
                 <template #label>
                   <span class="form-label">住宿偏好</span>
@@ -123,7 +123,7 @@
                 </a-select>
               </a-form-item>
             </a-col>
-            <a-col :span="8">
+            <a-col :xs="24" :sm="12" :lg="8">
               <a-form-item name="preferences">
                 <template #label>
                   <span class="form-label">旅行偏好</span>
@@ -185,21 +185,12 @@
           <a-button block :disabled="loading" @click="openExample">查看杭州示例（无需密钥）</a-button>
         </a-form-item>
 
-        <!-- 加载进度条 -->
+        <!-- 等待真实服务响应，不展示虚构的处理进度 -->
         <a-form-item v-if="loading">
-          <div class="loading-container">
-            <a-progress
-              :percent="loadingProgress"
-              status="active"
-              :stroke-color="{
-                '0%': '#667eea',
-                '100%': '#764ba2',
-              }"
-              :stroke-width="10"
-            />
-            <p class="loading-status">
-              {{ loadingStatus }}
-            </p>
+          <div class="loading-container" role="status" aria-live="polite">
+            <a-spin size="large" />
+            <p class="loading-status">正在生成旅行计划，请稍候。</p>
+            <p>多日行程需要查询地图并调用模型，可能需要一至两分钟。</p>
           </div>
         </a-form-item>
       </a-form>
@@ -218,8 +209,6 @@ import { hangzhouExample } from '@/data/hangzhouExample'
 
 const router = useRouter()
 const loading = ref(false)
-const loadingProgress = ref(0)
-const loadingStatus = ref('')
 
 const openExample = () => {
   sessionStorage.setItem('tripPlan', JSON.stringify(hangzhouExample))
@@ -259,73 +248,47 @@ watch([() => formData.start_date, () => formData.end_date], ([start, end]) => {
 })
 
 const handleSubmit = async () => {
-  if (!formData.start_date || !formData.end_date) {
-    message.error('请选择日期')
+  if (loading.value) return
+
+  const city = formData.city.trim()
+  const start = formData.start_date
+  const end = formData.end_date
+  if (!city || !start || !end) {
+    message.error('请输入目的地并选择日期')
+    return
+  }
+
+  const travelDays = end.diff(start, 'day') + 1
+  if (travelDays < 1 || travelDays > 30) {
+    message.error('旅行日期须在 1 至 30 天之间')
     return
   }
 
   loading.value = true
-  loadingProgress.value = 0
-  loadingStatus.value = '正在初始化...'
-
-  // 模拟进度更新
-  const progressInterval = setInterval(() => {
-    if (loadingProgress.value < 90) {
-      loadingProgress.value += 10
-
-      // 更新状态文本
-      if (loadingProgress.value <= 30) {
-        loadingStatus.value = '🔍 正在搜索景点...'
-      } else if (loadingProgress.value <= 50) {
-        loadingStatus.value = '🌤️ 正在查询天气...'
-      } else if (loadingProgress.value <= 70) {
-        loadingStatus.value = '🏨 正在推荐酒店...'
-      } else {
-        loadingStatus.value = '📋 正在生成行程计划...'
-      }
-    }
-  }, 500)
-
   try {
     const requestData: TripFormData = {
-      city: formData.city,
-      start_date: formData.start_date.format('YYYY-MM-DD'),
-      end_date: formData.end_date.format('YYYY-MM-DD'),
-      travel_days: formData.travel_days,
+      city,
+      start_date: start.format('YYYY-MM-DD'),
+      end_date: end.format('YYYY-MM-DD'),
+      travel_days: travelDays,
       transportation: formData.transportation,
       accommodation: formData.accommodation,
-      preferences: formData.preferences,
-      free_text_input: formData.free_text_input
+      preferences: [...formData.preferences],
+      free_text_input: formData.free_text_input.trim()
     }
-
     const response = await generateTripPlan(requestData)
-
-    clearInterval(progressInterval)
-    loadingProgress.value = 100
-    loadingStatus.value = '✅ 完成!'
-
-    if (response.success && response.data) {
-      // 保存到sessionStorage
-      sessionStorage.setItem('tripPlan', JSON.stringify(response.data))
-
-      message.success('旅行计划生成成功!')
-
-      // 短暂延迟后跳转
-      setTimeout(() => {
-        router.push('/result')
-      }, 500)
-    } else {
+    if (!response.success || !response.data) {
       message.error(response.message || '生成失败')
+      return
     }
-  } catch (error: any) {
-    clearInterval(progressInterval)
-    message.error(error.message || '生成旅行计划失败,请稍后重试')
+
+    sessionStorage.setItem('tripPlan', JSON.stringify(response.data))
+    message.success('旅行计划生成成功！')
+    await router.push('/result')
+  } catch (error: unknown) {
+    message.error(error instanceof Error ? error.message : '生成旅行计划失败，请稍后重试')
   } finally {
-    setTimeout(() => {
-      loading.value = false
-      loadingProgress.value = 0
-      loadingStatus.value = ''
-    }, 1000)
+    loading.value = false
   }
 }
 </script>
@@ -659,6 +622,19 @@ const handleSubmit = async () => {
     opacity: 1;
     transform: translateY(0);
   }
+}
+@media (max-width: 768px) {
+  .home-container { padding: 28px 12px; }
+  .page-header { margin-bottom: 24px; }
+  .page-title { font-size: 34px; letter-spacing: 0; }
+  .page-subtitle { font-size: 16px; }
+  .icon { font-size: 52px; }
+  .form-section { padding: 14px; margin-bottom: 20px; }
+  .form-card :deep(.ant-card-body) { padding: 12px; }
+  .submit-button { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .circle, .icon, .page-header, .form-card { animation: none; }
 }
 </style>
 

@@ -5,7 +5,7 @@
       <a-button class="back-button" size="large" @click="goBack">
         ← 返回首页
       </a-button>
-      <a-space size="middle">
+      <a-space size="middle" wrap>
         <a-button v-if="!editMode" @click="toggleEditMode" type="default">
           ✏️ 编辑行程
         </a-button>
@@ -25,6 +25,9 @@
               </a-menu-item>
               <a-menu-item key="pdf" @click="exportAsPDF">
                 📄 导出为PDF
+              </a-menu-item>
+              <a-menu-item key="markdown" @click="exportAsMarkdown">
+                📝 导出完整行程（Markdown）
               </a-menu-item>
             </a-menu>
           </template>
@@ -112,13 +115,17 @@
           <!-- 右侧:地图 -->
           <div class="right-map">
             <a-card id="map" title="📍 景点地图" :bordered="false" class="map-card">
-              <div v-if="tripPlan.example">
-                <p>示例游览顺序</p>
-                <ol v-for="day in tripPlan.days" :key="day.date" :aria-label="day.date">
-                  <li v-for="(place, index) in day.attractions" :key="index">{{ place.name }}</li>
-                </ol>
+              <div v-if="tripPlan.example || mapStatus !== 'ready'" class="map-fallback" role="status">
+                <p>{{ tripPlan.example ? '示例游览顺序' : mapStatus === 'error' ? '地图暂不可用，仍可查看完整游览顺序。' : '地图加载中，先查看游览顺序。' }}</p>
+                <div v-for="day in tripPlan.days" :key="day.date">
+                  <strong>{{ day.date }}</strong>
+                  <ol :aria-label="day.date">
+                    <li v-for="(place, index) in day.attractions" :key="index">{{ place.name }}</li>
+                  </ol>
+                </div>
               </div>
-              <div v-else id="amap-container" style="width: 100%; height: 100%"></div>
+              <div v-if="!tripPlan.example" v-show="mapStatus !== 'error'" id="amap-container" class="map-viewport"></div>
+              <p v-if="mapStatus === 'ready'" class="map-note">连线表示景点游览顺序，不是实际道路导航路线。</p>
             </a-card>
           </div>
         </div>
@@ -158,7 +165,7 @@
               <a-divider orientation="left">🎯 景点安排</a-divider>
               <a-list
                 :data-source="day.attractions"
-                :grid="{ gutter: 16, column: 2 }"
+                :grid="{ gutter: 16, xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 }"
               >
                 <template #renderItem="{ item, index }">
                   <a-list-item>
@@ -265,7 +272,7 @@
         <a-card id="weather" v-if="tripPlan.weather_info && tripPlan.weather_info.length > 0" title="天气信息" style="margin-top: 20px" :bordered="false">
         <a-list
           :data-source="tripPlan.weather_info"
-          :grid="{ gutter: 16, column: 3 }"
+          :grid="{ gutter: 16, xs: 1, sm: 2, md: 2, lg: 3, xl: 3, xxl: 3 }"
         >
           <template #renderItem="{ item }">
             <a-list-item>
@@ -275,14 +282,14 @@
                   <span class="weather-icon">☀️</span>
                   <div>
                     <div class="weather-label">白天</div>
-                    <div class="weather-value">{{ item.day_weather }} {{ item.day_temp }}°C</div>
+                    <div class="weather-value">{{ item.day_weather }} {{ formatTemperature(item.day_temp) }}</div>
                   </div>
                 </div>
                 <div class="weather-info-row">
                   <span class="weather-icon">🌙</span>
                   <div>
                     <div class="weather-label">夜间</div>
-                    <div class="weather-value">{{ item.night_weather }} {{ item.night_temp }}°C</div>
+                    <div class="weather-value">{{ item.night_weather }} {{ formatTemperature(item.night_temp) }}</div>
                   </div>
                 </div>
                 <div class="weather-wind">
@@ -316,15 +323,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, nextTick } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { DownOutlined } from '@ant-design/icons-vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
-import html2canvas from 'html2canvas'
-import jsPDF from 'jspdf'
 import apiClient from '@/services/api'
 import type { TripPlan } from '@/types'
+import { escapeMarkup, isValidCoordinate, itineraryMarkdown, itineraryFilename, formatTemperature } from '@/utils/itinerary.mjs'
 
 const router = useRouter()
 const tripPlan = ref<TripPlan | null>(null)
@@ -343,21 +349,42 @@ const currentBudget = computed(() => {
 })
 const editMode = ref(false)
 const originalPlan = ref<TripPlan | null>(null)
-const attractionPhotos = ref<Record<string, string>>({})
+const attractionPhotos = ref<Record<string, string>>(Object.create(null))
+const mapStatus = ref<'loading' | 'ready' | 'error'>('loading')
+const photoController = new AbortController()
+let mapRequestId = 0
 const activeSection = ref('overview')
 const activeDays = ref<number[]>([0]) // 默认展开第一天
 let map: any = null
 
 onMounted(async () => {
-  const data = sessionStorage.getItem('tripPlan')
-  if (data) {
-    tripPlan.value = JSON.parse(data)
-    if (tripPlan.value?.example) return
-    // 加载景点图片
-    await loadAttractionPhotos()
-    // 等待DOM渲染完成后初始化地图
-    await nextTick()
-    initMap()
+  try {
+    const data = sessionStorage.getItem('tripPlan')
+    const stored: TripPlan | null = data ? JSON.parse(data) : null
+    if (!stored || !Array.isArray(stored.days) || !stored.days.length ||
+        stored.days.some(day => !Array.isArray(day.attractions) || !Array.isArray(day.meals))) {
+      throw new Error('没有可用的行程')
+    }
+    tripPlan.value = stored
+  } catch {
+    message.warning('没有可用的行程，请先生成行程或查看示例。')
+    await router.replace('/')
+    return
+  }
+  if (tripPlan.value?.example) return
+  await nextTick()
+  if (photoController.signal.aborted) return
+  // 地图和图片互不阻塞；图片请求限制并发。
+  void initMap()
+  void loadAttractionPhotos()
+})
+
+onBeforeUnmount(() => {
+  photoController.abort()
+  mapRequestId++
+  if (map) {
+    map.destroy()
+    map = null
   }
 })
 
@@ -387,16 +414,19 @@ const saveChanges = () => {
   editMode.value = false
   // 更新sessionStorage
   if (tripPlan.value) {
-    sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
+    if (currentBudget.value) tripPlan.value.budget = currentBudget.value
+    try {
+      sessionStorage.setItem('tripPlan', JSON.stringify(tripPlan.value))
+    } catch {
+      message.warning('浏览器未能保存修改，请先导出完整行程。')
+      return
+    }
   }
   message.success('修改已保存')
 
   // 重新初始化地图以反映更改
-  if (map) {
-    map.destroy()
-  }
   nextTick(() => {
-    initMap()
+    void initMap()
   })
 }
 
@@ -450,26 +480,23 @@ const getMealLabel = (type: string): string => {
 // 加载所有景点图片
 const loadAttractionPhotos = async () => {
   if (!tripPlan.value) return
-
-  const promises: Promise<void>[] = []
-
-  tripPlan.value.days.forEach(day => {
-    day.attractions.forEach(attraction => {
-      const promise = apiClient.get('/api/poi/photo', { params: { name: attraction.name } })
-        .then(({ data }) => {
-          if (data.success && data.data.photo_url) {
-            attractionPhotos.value[attraction.name] = data.data.photo_url
-          }
-        })
-        .catch(err => {
-          console.error(`获取${attraction.name}图片失败:`, err)
-        })
-
-      promises.push(promise)
-    })
-  })
-
-  await Promise.all(promises)
+  const names = [...new Set(tripPlan.value.days.flatMap(day => day.attractions.map(place => place.name)))]
+  let cursor = 0
+  const signal = photoController.signal
+  const worker = async () => {
+    while (!signal.aborted && cursor < names.length) {
+      const name = names[cursor++]
+      try {
+        const { data } = await apiClient.get('/api/poi/photo', { params: { name }, signal })
+        if (!signal.aborted && data.success && typeof data.data?.photo_url === 'string') {
+          attractionPhotos.value[name] = data.data.photo_url
+        }
+      } catch {
+        // 图片为可选增强，失败时保留景点占位图。
+      }
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(names.length, 4)}, () => worker()))
 }
 
 // 获取景点图片
@@ -499,7 +526,7 @@ const getAttractionImage = (name: string, index: number): string => {
       </linearGradient>
     </defs>
     <rect width="400" height="300" fill="url(#grad${index})"/>
-    <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="bold" fill="white">${name}</text>
+    <text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="bold" fill="white">${escapeMarkup(name)}</text>
   </svg>`
 
   return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`
@@ -514,10 +541,29 @@ const handleImageError = (event: Event) => {
 
 
 
+// 直接从数据导出，包含全部日期，不依赖地图/图片或折叠面板展开状态。
+const exportAsMarkdown = () => {
+  if (!tripPlan.value) return
+  const content = itineraryMarkdown(tripPlan.value, currentBudget.value)
+  const url = URL.createObjectURL(new Blob([content], {type: 'text/markdown;charset=utf-8'}))
+  const link = document.createElement('a')
+  try {
+    link.download = itineraryFilename(tripPlan.value)
+    link.href = url
+    document.body.appendChild(link)
+    link.click()
+    message.success('完整行程已导出')
+  } finally {
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
+
 // 导出为图片
 const exportAsImage = async () => {
   try {
     message.loading({ content: '正在生成图片...', key: 'export', duration: 0 })
+    const { default: html2canvas } = await import('html2canvas')
 
     const element = document.querySelector('.main-content') as HTMLElement
     if (!element) {
@@ -655,6 +701,9 @@ const exportAsImage = async () => {
 const exportAsPDF = async () => {
   try {
     message.loading({ content: '正在生成PDF...', key: 'export', duration: 0 })
+    const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+      import('html2canvas'), import('jspdf')
+    ])
 
     const element = document.querySelector('.main-content') as HTMLElement
     if (!element) {
@@ -810,30 +859,45 @@ const exportAsPDF = async () => {
 
 // 初始化地图
 const initMap = async () => {
-  if (tripPlan.value?.example) return
+  const plan = tripPlan.value
+  if (!plan || plan.example || photoController.signal.aborted) return
+  const requestId = ++mapRequestId
+  if (map) {
+    map.destroy()
+    map = null
+  }
+  const center = plan.days.flatMap(day => day.attractions.map(place => place.location)).find(isValidCoordinate)
+  const key = import.meta.env.VITE_AMAP_WEB_JS_KEY
+  if (!key || !center) {
+    mapStatus.value = 'error'
+    return
+  }
+
+  mapStatus.value = 'loading'
   const serviceHost = import.meta.env.VITE_AMAP_SERVICE_HOST
   if (serviceHost) window._AMapSecurityConfig = { serviceHost }
   try {
     const AMap = await AMapLoader.load({
-      key: import.meta.env.VITE_AMAP_WEB_JS_KEY,  // 高德地图Web端(JS API) Key
+      key,
       version: '2.0',
       plugins: ['AMap.Marker', 'AMap.Polyline', 'AMap.InfoWindow']
     })
 
-    // 创建地图实例
+    if (requestId !== mapRequestId || photoController.signal.aborted) return
     map = new AMap.Map('amap-container', {
       zoom: 12,
-      center: [116.397128, 39.916527], // 默认中心点(北京)
+      center: [center.longitude, center.latitude],
       viewMode: '3D'
     })
-
-    // 添加景点标记
     addAttractionMarkers(AMap)
-
-    message.success('地图加载成功')
-  } catch (error) {
-    console.error('地图加载失败:', error)
-    message.error('地图加载失败')
+    mapStatus.value = 'ready'
+  } catch {
+    if (requestId !== mapRequestId || photoController.signal.aborted) return
+    if (map) {
+      map.destroy()
+      map = null
+    }
+    mapStatus.value = 'error'
   }
 }
 
@@ -847,7 +911,7 @@ const addAttractionMarkers = (AMap: any) => {
   // 收集所有景点
   tripPlan.value.days.forEach((day, dayIndex) => {
     day.attractions.forEach((attraction, attrIndex) => {
-      if (attraction.location && attraction.location.longitude && attraction.location.latitude) {
+      if (isValidCoordinate(attraction.location)) {
         allAttractions.push({
           ...attraction,
           dayIndex,
@@ -872,10 +936,10 @@ const addAttractionMarkers = (AMap: any) => {
     const infoWindow = new AMap.InfoWindow({
       content: `
         <div style="padding: 10px;">
-          <h4 style="margin: 0 0 8px 0;">${attraction.name}</h4>
-          <p style="margin: 4px 0;"><strong>地址:</strong> ${attraction.address}</p>
-          <p style="margin: 4px 0;"><strong>游览时长:</strong> ${attraction.visit_duration}分钟</p>
-          <p style="margin: 4px 0;"><strong>描述:</strong> ${attraction.description}</p>
+          <h4 style="margin: 0 0 8px 0;">${escapeMarkup(attraction.name)}</h4>
+          <p style="margin: 4px 0;"><strong>地址:</strong> ${escapeMarkup(attraction.address)}</p>
+          <p style="margin: 4px 0;"><strong>游览时长:</strong> ${escapeMarkup(attraction.visit_duration)}分钟</p>
+          <p style="margin: 4px 0;"><strong>描述:</strong> ${escapeMarkup(attraction.description)}</p>
           <p style="margin: 4px 0; color: #1890ff;"><strong>第${attraction.dayIndex + 1}天 景点${attraction.attrIndex + 1}</strong></p>
         </div>
       `,
@@ -1244,13 +1308,22 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
 
 /* 地图卡片 */
 .map-card {
-  height: 100%;
-  min-height: 500px;
+  min-height: 360px;
 }
 
 .map-card :deep(.ant-card-body) {
-  height: calc(100% - 57px);
   padding: 0;
+}
+.map-viewport {
+  width: 100%;
+  height: 420px;
+}
+.map-note, .map-fallback {
+  padding: 12px 16px;
+  color: #555;
+}
+.map-fallback ol {
+  margin-bottom: 12px;
 }
 
 /* 每日行程卡片 */
@@ -1407,6 +1480,13 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
 }
 
 /* 响应式设计 */
+@media (max-width: 1080px) {
+  .content-wrapper { flex-direction: column; }
+  .side-nav { display: none; }
+  .top-info-section { flex-direction: column; }
+  .left-info { flex: 1; min-width: 0; }
+  .right-map { min-width: 0; }
+}
 @media (max-width: 768px) {
   .result-container {
     padding: 20px 10px;
@@ -1415,7 +1495,17 @@ const drawRoutes = (AMap: any, attractions: any[]) => {
   .page-header {
     flex-direction: column;
     gap: 16px;
+    align-items: flex-start;
   }
+  .map-viewport { height: 320px; }
+  .map-card { min-height: 0; }
+  .day-header { flex-wrap: wrap; gap: 8px; }
+  .info-row { flex-direction: column; gap: 4px; }
+  .budget-grid { gap: 8px; }
+  .budget-total { flex-wrap: wrap; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-header, :deep(.ant-card) { animation: none; }
 }
 </style>
 
