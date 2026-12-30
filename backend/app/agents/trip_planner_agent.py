@@ -137,8 +137,8 @@ PLANNER_AGENT_PROMPT = """你是行程规划专家。你的任务是根据景点
 ```
 
 **重要提示:**
-1. weather_info数组必须包含每一天的天气信息
-2. 温度必须是纯数字(不要带°C等单位)
+1. weather_info 仅包含天气工具实际返回且位于用户行程日期内的预报；预报缺失时返回空数组，禁止编造未来天气
+2. 已知温度用纯数字(不要带°C等单位)，未知温度用 null，不能用 0 代替
 3. 每天安排2-3个景点
 4. 考虑景点之间的距离和游览时间
 5. 每天必须包含早中晚三餐
@@ -246,7 +246,7 @@ class MultiAgentTripPlanner:
 
             # 步骤2: 天气查询Agent查询天气
             print("🌤️  步骤2: 查询天气...")
-            weather_query = f"请查询{request.city}的天气信息"
+            weather_query = f"请查询{request.city}的天气信息，优先报告{request.start_date}至{request.end_date}内工具实际返回的日期；未覆盖的日期请明确说明暂无预报。"
             weather_response = self.weather_agent.run(weather_query)
             print(f"天气查询结果: {weather_response[:200]}...\n")
 
@@ -319,6 +319,7 @@ class MultiAgentTripPlanner:
 5. 景点的经纬度坐标要真实准确
 6. 输出的起止日期必须与用户要求一致，每天恰好一条记录，按日期升序排列，day_index 从 0 连续递增
 7. 逐项填写门票、餐费和当晚住宿费用。最后一天按返程日处理。budget.total_transportation 提供全程交通估算
+8. 不要猜测天气预报；仅保留上述天气信息中有可靠日期的记录，未查询到的日期省略
 """
         if request.free_text_input:
             query += f"\n**额外要求:** {request.free_text_input}"
