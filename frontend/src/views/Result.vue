@@ -328,8 +328,6 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { DownOutlined } from '@ant-design/icons-vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
-import html2canvas from 'html2canvas'
-import jsPDF from 'jspdf'
 import apiClient from '@/services/api'
 import type { TripPlan } from '@/types'
 import { escapeMarkup, isValidCoordinate, itineraryMarkdown, itineraryFilename } from '@/utils/itinerary.mjs'
@@ -565,6 +563,7 @@ const exportAsMarkdown = () => {
 const exportAsImage = async () => {
   try {
     message.loading({ content: '正在生成图片...', key: 'export', duration: 0 })
+    const { default: html2canvas } = await import('html2canvas')
 
     const element = document.querySelector('.main-content') as HTMLElement
     if (!element) {
@@ -702,6 +701,9 @@ const exportAsImage = async () => {
 const exportAsPDF = async () => {
   try {
     message.loading({ content: '正在生成PDF...', key: 'export', duration: 0 })
+    const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+      import('html2canvas'), import('jspdf')
+    ])
 
     const element = document.querySelector('.main-content') as HTMLElement
     if (!element) {
