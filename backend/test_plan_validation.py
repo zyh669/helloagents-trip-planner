@@ -70,6 +70,39 @@ class PlanTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(PlanningError):
                 parse_plan(json.dumps(result), self.request)
 
+    def test_rejects_empty_days_and_invalid_visit_duration(self):
+        for change in ([], None, [dict(DAY["attractions"][0], visit_duration=0)],
+                       [dict(DAY["attractions"][0], visit_duration=1441)]):
+            result = deepcopy(RESULT)
+            if change is None:
+                del result["days"][0]["attractions"]
+            else:
+                result["days"][0]["attractions"] = change
+            with self.subTest(change=change), self.assertRaises(PlanningError):
+                parse_plan(json.dumps(result), self.request)
+
+    def test_weather_is_optional_and_only_uses_itinerary_dates(self):
+        result = deepcopy(RESULT)
+        result["weather_info"] = [
+            {"date": "2027-01-02", "day_weather": "晴", "day_temp": 12},
+            {"date": "2027-01-01", "day_weather": "未知", "day_temp": "未知", "night_temp": ""},
+            {"date": "2026-12-31", "day_weather": "晴", "day_temp": "0℃", "night_temp": -2},
+            {"date": "2026-12-31", "day_weather": "雨", "day_temp": 13},
+        ]
+        weather = parse_plan(json.dumps(result), self.request).weather_info
+        self.assertEqual([item.date for item in weather], ["2026-12-31", "2027-01-01"])
+        self.assertEqual(weather[0].day_temp, 0)
+        self.assertEqual(weather[0].night_temp, -2)
+        self.assertIsNone(weather[1].day_temp)
+        self.assertIsNone(weather[1].night_temp)
+
+    def test_missing_weather_does_not_invent_zero_temperature(self):
+        result = deepcopy(RESULT)
+        result["weather_info"] = [{"date": "2026-12-31", "day_weather": "阴"}]
+        weather = parse_plan(json.dumps(result), self.request).weather_info[0]
+        self.assertIsNone(weather.day_temp)
+        self.assertIsNone(weather.night_temp)
+
 
 if __name__ == "__main__":
     unittest.main()
