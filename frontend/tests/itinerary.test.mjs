@@ -50,3 +50,11 @@ test('filename removes Windows path separators and invalid characters', () => {
   assert.ok(name.endsWith('.md'))
   assert.ok(name.includes('2027-01-01'))
 })
+
+test('unknown temperature is not exported as a freezing forecast', () => {
+  const result = itineraryMarkdown({...plan, weather_info: [
+    {date: '2027-01-01', day_weather: '阴', night_weather: '未知', day_temp: 0, night_temp: null}
+  ]})
+  assert.ok(result.includes('0℃'))
+  assert.ok(result.includes('温度暂无'))
+})
