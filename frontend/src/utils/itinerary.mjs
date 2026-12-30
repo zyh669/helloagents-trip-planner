@@ -21,6 +21,10 @@ function estimate(value) {
   return Number.isFinite(value) && value >= 0 ? '¥' + value : '未提供'
 }
 
+export function formatTemperature(value) {
+  return Number.isFinite(value) ? value + '℃' : '温度暂无'
+}
+
 export function itineraryMarkdown(plan, budget = plan.budget) {
   const t = markdownText
   const lines = [
@@ -78,7 +82,7 @@ export function itineraryMarkdown(plan, budget = plan.budget) {
   if (plan.weather_info?.length) {
     lines.push('## 天气参考', '天气仅为生成时参考，请以出行前的实际预报为准。')
     for (const weather of plan.weather_info) {
-      lines.push('- ' + t(weather.date) + '：白天 ' + t(weather.day_weather) + ' ' + t(weather.day_temp) + '℃；夜间 ' + t(weather.night_weather) + ' ' + t(weather.night_temp) + '℃')
+      lines.push('- ' + t(weather.date) + '：白天 ' + t(weather.day_weather) + ' ' + formatTemperature(weather.day_temp) + '；夜间 ' + t(weather.night_weather) + ' ' + formatTemperature(weather.night_temp))
     }
     lines.push('')
   }
