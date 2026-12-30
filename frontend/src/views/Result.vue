@@ -282,14 +282,14 @@
                   <span class="weather-icon">☀️</span>
                   <div>
                     <div class="weather-label">白天</div>
-                    <div class="weather-value">{{ item.day_weather }} {{ item.day_temp }}°C</div>
+                    <div class="weather-value">{{ item.day_weather }} {{ formatTemperature(item.day_temp) }}</div>
                   </div>
                 </div>
                 <div class="weather-info-row">
                   <span class="weather-icon">🌙</span>
                   <div>
                     <div class="weather-label">夜间</div>
-                    <div class="weather-value">{{ item.night_weather }} {{ item.night_temp }}°C</div>
+                    <div class="weather-value">{{ item.night_weather }} {{ formatTemperature(item.night_temp) }}</div>
                   </div>
                 </div>
                 <div class="weather-wind">
@@ -330,7 +330,7 @@ import { DownOutlined } from '@ant-design/icons-vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import apiClient from '@/services/api'
 import type { TripPlan } from '@/types'
-import { escapeMarkup, isValidCoordinate, itineraryMarkdown, itineraryFilename } from '@/utils/itinerary.mjs'
+import { escapeMarkup, isValidCoordinate, itineraryMarkdown, itineraryFilename, formatTemperature } from '@/utils/itinerary.mjs'
 
 const router = useRouter()
 const tripPlan = ref<TripPlan | null>(null)
