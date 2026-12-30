@@ -1,6 +1,6 @@
 """数据模型定义"""
 
-from typing import List, Optional, Union
+from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 from datetime import date
 
@@ -90,7 +90,7 @@ class Attraction(BaseModel):
     name: str = Field(..., description="景点名称")
     address: str = Field(..., description="地址")
     location: Location = Field(..., description="经纬度坐标")
-    visit_duration: int = Field(..., description="建议游览时间(分钟)")
+    visit_duration: int = Field(..., ge=1, le=1440, description="建议游览时间(分钟)")
     description: str = Field(..., description="景点描述")
     category: Optional[str] = Field(default="景点", description="景点类别")
     rating: Optional[float] = Field(default=None, description="评分")
@@ -130,7 +130,7 @@ class DayPlan(BaseModel):
     transportation: str = Field(..., description="交通方式")
     accommodation: str = Field(..., description="住宿")
     hotel: Optional[Hotel] = Field(default=None, description="推荐酒店")
-    attractions: List[Attraction] = Field(default=[], description="景点列表")
+    attractions: List[Attraction] = Field(..., min_length=1, description="景点列表")
     meals: List[Meal] = Field(default=[], description="餐饮列表")
 
 
@@ -139,23 +139,28 @@ class WeatherInfo(BaseModel):
     date: str = Field(..., description="日期 YYYY-MM-DD")
     day_weather: str = Field(default="", description="白天天气")
     night_weather: str = Field(default="", description="夜间天气")
-    day_temp: Union[int, str] = Field(default=0, description="白天温度")
-    night_temp: Union[int, str] = Field(default=0, description="夜间温度")
+    day_temp: Optional[int] = Field(default=None, description="白天温度，未知为 null")
+    night_temp: Optional[int] = Field(default=None, description="夜间温度，未知为 null")
     wind_direction: str = Field(default="", description="风向")
     wind_power: str = Field(default="", description="风力")
 
     @field_validator('day_temp', 'night_temp', mode='before')
     @classmethod
     def parse_temperature(cls, v):
-        """解析温度,移除°C等单位"""
+        """解析有效温度；未知或无法解析的值不是 0℃。"""
+        if isinstance(v, bool):
+            return None
         if isinstance(v, str):
-            # 移除°C, ℃等单位符号
             v = v.replace('°C', '').replace('℃', '').replace('°', '').strip()
             try:
                 return int(v)
             except ValueError:
-                return 0
-        return v
+                return None
+        if isinstance(v, int):
+            return v
+        if isinstance(v, float) and v.is_integer():
+            return int(v)
+        return None
 
 
 class Budget(BaseModel):
