@@ -2,6 +2,14 @@
 
 用自己的模型和高德地图账号生成多日行程。在网页上输入目的地、日期和偏好，查看日程、天气及地图，并可导出行程。
 
+## 主要功能
+
+- 按目的地、日期、交通、住宿和偏好生成多日行程；未配置密钥时，也可以先查看内置杭州示例。
+- 结果页显示每日景点、餐饮、住宿、天气参考与预算，支持调整景点顺序和删除景点。
+- 可导出图片、PDF 或完整 Markdown 行程。Markdown 直接使用行程数据，即使地图不可用或日期面板未展开，仍包含全部日期。
+- 地图标记和图片独立加载；地图不可用时保留文字版游览顺序。地图连线仅为顺序示意，不代表真实道路导航。
+- 行程、费用及天气由 AI 生成或整理，须在实际出行前核实价格、预约、开放状态及预报。
+
 ## 配置并运行
 
 准备 Python 3.14、Node.js 22 或 24（含 npm）、一个兼容 OpenAI Chat Completions 的模型账号，以及高德开放平台的 Web 服务 Key 和 Web 端（JS API）Key。下载本仓库源码后解压，或者用 GitHub 页面 **Code** 菜单中的地址克隆仓库。
@@ -55,7 +63,7 @@ macOS 或 Linux 可用 `cp .env.example .env`。编辑 `frontend/.env`，填写 
 
 ## 验证与许可
 
-在 `backend` 目录运行 `python -m unittest -v test_plan_validation` 可检查行程数据校验。在 `frontend` 目录运行 `npm run build` 可检查类型并生成部署产物。
+在 `backend` 目录运行 `python -m unittest -v test_plan_validation` 可检查行程数据校验。在 `frontend` 目录运行 `npm test` 检查完整行程导出、文本转义、坐标边界及文件名，再运行 `npm run build` 检查类型并生成部署产物。GitHub Actions 会在推送和 Pull Request 时执行上述不需要 API 密钥的检查。真实模型、高德地图和图片服务仍需按配置步骤进行集成测试。
 
 原项目采用 [CC BY-NC-SA 4.0](LICENSE.txt)。前端第三方声明见 [THIRD-PARTY-NOTICES.txt](frontend/THIRD-PARTY-NOTICES.txt)。项目使用 [HelloAgents](https://github.com/jjyaoao/HelloAgents)、[高德地图开放平台](https://lbs.amap.com/) 和 [amap-mcp-server](https://github.com/sugarforever/amap-mcp-server)。
 
